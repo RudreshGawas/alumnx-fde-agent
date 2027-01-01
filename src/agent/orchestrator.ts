@@ -210,17 +210,77 @@ export async function handleTextTurn(params: {
       replyText =
         "I don't have that information in the **Alumnx AI Labs Knowledge Base**. I specialize strictly in Alumnx AI Labs programs, curriculum, admissions, AI/FDE career guidance, and job discovery via Alumnx Jobs.\n\nFor anything else, you can reach the Alumnx team at **support@alumnx.com** or WhatsApp **+91 99490 14298**.";
     }
-    // 3B. JOB_KEYWORD (Direct Alumnx Jobs MCP search + Single-Call Custom Reranker & Intro)
+    // 3B. JOB_KEYWORD (Direct Alumnx Jobs MCP search + Broadening Fallback + Single-Call Reranker)
     else if (intent === "JOB_KEYWORD") {
       questionCategory = "Job Opportunities";
-      const kw = (routed.job_keyword || standaloneQuery).slice(0, 80);
+      const rawKw = (routed.job_keyword || "").trim();
+      // Strip city/location/generic words since Alumnx MCP search_jobs_by_keyword matches role/title text, not cities
+      const cleanedRoleKw = rawKw
+        .replace(
+          /\b(bangalore|banglore|bengaluru|blr|hyderabad|hyd|mumbai|bombay|pune|chennai|delhi|ncr|gurgaon|gurugram|noida|india|remote|hybrid|onsite|office|all|every|jobs?|roles?|posts?|openings?|listings?|portal|alumnx|in|at|for|on|of|the)\b/gi,
+          " "
+        )
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 60);
+
+      const wantsAllJobs =
+        /\b(all|every|list\s+down|browse|show\s+all)\b/i.test(userText) &&
+        !cleanedRoleKw;
+
       try {
-        const mcpRes = await searchJobsByKeyword(kw);
+        let collectedJobs: Awaited<ReturnType<typeof searchJobsByKeyword>>["jobs"] = [];
+
+        if (cleanedRoleKw) {
+          const hasLocationFilter =
+            /\b(bangalore|banglore|bengaluru|hyderabad|mumbai|pune|chennai|delhi|remote|hybrid)\b/i.test(
+              standaloneQuery
+            );
+          const firstToken = cleanedRoleKw.split(/\s+/)[0];
+          const extraKw =
+            hasLocationFilter &&
+            firstToken &&
+            firstToken.length >= 2 &&
+            firstToken.toLowerCase() !== cleanedRoleKw.toLowerCase()
+              ? firstToken
+              : hasLocationFilter && /\bremote\b/i.test(standaloneQuery)
+              ? "remote"
+              : null;
+
+          const calls = [searchJobsByKeyword(cleanedRoleKw)];
+          if (extraKw) calls.push(searchJobsByKeyword(extraKw));
+          const settled = await Promise.allSettled(calls);
+          for (const s of settled) {
+            if (s.status === "fulfilled") collectedJobs.push(...s.value.jobs);
+          }
+
+          // If a multi-word role keyword still returned too few jobs, broaden automatically
+          if (collectedJobs.length < 3 && !extraKw && firstToken && firstToken.length >= 2 && firstToken.toLowerCase() !== cleanedRoleKw.toLowerCase()) {
+            const broader = await searchJobsByKeyword(firstToken);
+            collectedJobs = [...collectedJobs, ...broader.jobs];
+          }
+        }
+
+        // Broad catalog fetch when user asks for "jobs in Bangalore" or "list every job on portal"
+        if (collectedJobs.length === 0) {
+          const broadKeywords = wantsAllJobs
+            ? ["Engineer", "AI", "Intern", "Developer"]
+            : ["AI", "Engineer"];
+          const settled = await Promise.allSettled(
+            broadKeywords.map((k) => searchJobsByKeyword(k))
+          );
+          for (const s of settled) {
+            if (s.status === "fulfilled") {
+              collectedJobs.push(...s.value.jobs);
+            }
+          }
+        }
+
         const reranked = await rerankMCPJobs({
-          rawJobs: mcpRes.jobs,
+          rawJobs: collectedJobs,
           profile: savedResume,
           userQuery: standaloneQuery,
-          maxResults: 5,
+          maxResults: wantsAllJobs ? 8 : 5,
         });
         if (reranked.telemetry) stages.push(reranked.telemetry);
         rankedJobs = reranked.rankedJobs;
@@ -228,10 +288,14 @@ export async function handleTextTurn(params: {
         if (rankedJobs.length > 0) {
           replyText = reranked.chatIntro;
         } else {
-          replyText = `I searched the Alumnx Jobs portal for **"${kw}"**, but didn't find exact open listings right now.\n\nTry a broader keyword (like *"AI Engineer"*, *"Python"*, or *"Data Scientist"*), or upload your **PDF/DOCX resume** using 📎 so I can match roles across your full skill set!`;
+          replyText = `I searched the Alumnx Jobs portal for **"${
+            cleanedRoleKw || standaloneQuery
+          }"**, but didn't find exact open listings right now.\n\nTry a broader keyword (like *"AI Engineer"*, *"Python"*, or *"Data Scientist"*), or upload your **PDF/DOCX resume** using 📎 so I can match roles across your full skill set!`;
         }
       } catch (err) {
-        replyText = `I tried searching the Alumnx Jobs portal for **"${kw}"**, but couldn't reach the MCP server right now (${sanitizeErrorMessage(
+        replyText = `I tried searching the Alumnx Jobs portal for **"${
+          cleanedRoleKw || rawKw || "jobs"
+        }"**, but couldn't reach the MCP server right now (${sanitizeErrorMessage(
           err
         )}).\n\nPlease try again in a moment.`;
       }

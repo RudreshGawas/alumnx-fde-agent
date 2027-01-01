@@ -186,7 +186,7 @@ function buildAdaptiveArgs(
   }
   const limitKey = keys.find((k) => /topN|limit|count|max/i.test(k));
   if (limitKey && props[limitKey]?.type === "number") {
-    args[limitKey] = 12;
+    args[limitKey] = 20;
   }
   return args;
 }

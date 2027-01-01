@@ -98,7 +98,7 @@ function dedupeCaseInsensitive(items: string[]): string[] {
 }
 
 const CITY_SYNONYMS: Array<{ canonical: string; patterns: string[] }> = [
-  { canonical: "bengaluru", patterns: ["bengaluru", "bangalore", "blr"] },
+  { canonical: "bengaluru", patterns: ["bengaluru", "bangalore", "banglore", "blr"] },
   { canonical: "hyderabad", patterns: ["hyderabad", "hyd"] },
   { canonical: "mumbai", patterns: ["mumbai", "bombay"] },
   { canonical: "pune", patterns: ["pune"] },
@@ -108,6 +108,24 @@ const CITY_SYNONYMS: Array<{ canonical: string; patterns: string[] }> = [
   { canonical: "hybrid", patterns: ["hybrid"] },
   { canonical: "india", patterns: ["india"] },
 ];
+
+function extractExplicitLocationConstraints(query: string): Array<{ canonical: string; patterns: string[] }> {
+  const lower = (query || "").toLowerCase();
+  // Exclude broad "india" so city/remote filters stay strict
+  return CITY_SYNONYMS.filter(
+    (c) =>
+      c.canonical !== "india" &&
+      c.patterns.some((p) => new RegExp(`\\b${p}\\b`, "i").test(lower))
+  );
+}
+
+function jobMatchesLocation(
+  job: RawMCPJob,
+  constraints: Array<{ canonical: string; patterns: string[] }>
+): boolean {
+  const hay = `${job.location} ${job.description}`.toLowerCase();
+  return constraints.some((c) => c.patterns.some((p) => hay.includes(p)));
+}
 
 /**
  * Deduplicates raw MCP job candidates from resume + keyword queries.
@@ -367,8 +385,26 @@ export async function rerankMCPJobs(params: {
     return { rankedJobs: [], chatIntro: "", telemetry: null };
   }
 
+  // Enforce explicit city/work-mode preference (e.g. "Bengaluru", "Hyderabad", "Remote") BEFORE ranking
+  const explicitLocations = extractExplicitLocationConstraints(params.userQuery || "");
+  let workingPool = deduped;
+  let locationFallbackNote = "";
+  if (explicitLocations.length > 0) {
+    const exactLocMatches = deduped.filter((j) =>
+      jobMatchesLocation(j, explicitLocations)
+    );
+    if (exactLocMatches.length > 0) {
+      workingPool = exactLocMatches;
+    } else {
+      const locNames = explicitLocations
+        .map((c) => c.canonical.charAt(0).toUpperCase() + c.canonical.slice(1))
+        .join(" / ");
+      locationFallbackNote = `I didn't find exact **${locNames}** openings right now, so here are the closest matching India/Remote roles on Alumnx Jobs:\n\n`;
+    }
+  }
+
   // Deterministic pre-scoring & stable tie-break by job_url
-  const anchored = deduped
+  const anchored = workingPool
     .map((job) => ({
       job,
       anchor: computeDeterministicAnchor(job, params.profile, params.userQuery),
@@ -500,7 +536,7 @@ export async function rerankMCPJobs(params: {
     });
 
     const topJobs = merged.slice(0, maxResults);
-    const intro =
+    const baseIntro =
       (parsed.chat_intro || "").trim() ||
       (hasResume
         ? `I found **${topJobs.length} matching ${
@@ -509,6 +545,7 @@ export async function rerankMCPJobs(params: {
         : `I found **${topJobs.length} relevant ${
             topJobs.length === 1 ? "role" : "roles"
           }** on Alumnx Jobs ranked by keyword relevance. Attach your **PDF/DOCX resume** via 📎 anytime for personalized fit scoring and skill-gap analysis.`);
+    const intro = `${locationFallbackNote}${baseIntro}`;
 
     return {
       rankedJobs: topJobs,

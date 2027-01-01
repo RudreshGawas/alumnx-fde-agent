@@ -25,13 +25,13 @@ Return STRICT JSON with exact keys:
   "intent": "KB_RAG" | "JOB_KEYWORD" | "MEMORY_FOLLOWUP" | "OUT_OF_SCOPE",
   "standalone_query": "rewritten self-contained query resolving pronouns like 'it' or 'that plan'",
   "question_category": "Programs & Courses" | "Job Opportunities" | "Admission & Cohorts" | "Career Guidance" | "Projects & Alumni" | "Others",
-  "job_keyword": "short 1-4 word role/skill keyword ONLY if intent is JOB_KEYWORD, else empty string"
+  "job_keyword": "short 1-2 word ROLE or SKILL keyword ONLY (e.g. 'AI Engineer', 'Python', 'Data Scientist', 'Software Engineer') if intent is JOB_KEYWORD — NEVER include city names like Bangalore/Hyderabad/Remote or phrases like 'all jobs'; use empty string if user just asked for all/any jobs"
 }
 
 Routing rules:
 - CRITICAL AFFIRMATIVE FOLLOW-UP RULE: If the user replies briefly with "yes", "yeah", "sure", "ok", "tell me more", "go ahead", or similar right after the Assistant asked a follow-up question in Recent Conversation, you MUST rewrite "standalone_query" into the full explicit question the Assistant just offered (e.g., "What is included in the Placement Support plan for the AI FDE Accelerator?" or "What are the eligibility requirements for the AI FDE Accelerator?") and route it to "KB_RAG" (or "MEMORY_FOLLOWUP" / "JOB_KEYWORD" if the offered follow-up was about their resume or job search).
 - Use "KB_RAG" for any question about Alumnx AI Labs, Vijender, fees, GST, Accelerator, Mentorship, curriculum/syllabus, cohort dates, placement support, projects, alumni stories, AI/ML/FDE career advice, or FDE Talent Hunt.
-- Use "JOB_KEYWORD" ONLY when the user explicitly asks to search/find live job openings or roles (e.g., "Find AI Engineer jobs", "Search React developer roles", "Show remote data science jobs").
+- Use "JOB_KEYWORD" when the user asks to search, list, or browse live job openings/roles on the portal (e.g., "Find AI Engineer jobs", "jobs in Bangalore", "AI engineer post in Hyderabad", "list all jobs on the portal", "Show remote data science jobs").
 - Use "MEMORY_FOLLOWUP" ONLY when the user asks a follow-up purely about their previously uploaded resume or already-shown recommended jobs (e.g., "Which skills should I highlight for these roles?", "Summarize my resume gaps", "Filter my recommended jobs for remote").
 - Use "OUT_OF_SCOPE" for completely unrelated topics (e.g., weather, sports, iPhone prices, cooking recipes, politics, competitor bootcamps not mentioned in Alumnx KB).`;
 
