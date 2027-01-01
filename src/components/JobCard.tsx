@@ -18,6 +18,8 @@ interface JobCardProps {
 
 export function JobCard({ job, rank }: JobCardProps) {
   const [expanded, setExpanded] = useState(rank === 1);
+  const isKeywordOnly =
+    job.score_breakdown.seniority === 0 && job.missing_skills.length === 0;
 
   const fitTone =
     job.fit_score >= 80
@@ -40,9 +42,13 @@ export function JobCard({ job, rank }: JobCardProps) {
               </h4>
               <span
                 className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold ${fitTone}`}
-                title={`Skills ${job.score_breakdown.skills}/45 · Role ${job.score_breakdown.role}/25 · Seniority ${job.score_breakdown.seniority}/20 · Context ${job.score_breakdown.context}/10`}
+                title={
+                  isKeywordOnly
+                    ? `Query Match ${job.score_breakdown.skills}/45 · Role ${job.score_breakdown.role}/25 · Location ${job.score_breakdown.context}/10 (Upload resume for personalized fit)`
+                    : `Skills ${job.score_breakdown.skills}/45 · Role ${job.score_breakdown.role}/25 · Seniority ${job.score_breakdown.seniority}/20 · Context ${job.score_breakdown.context}/10`
+                }
               >
-                {job.fit_score}%
+                {isKeywordOnly ? `${job.fit_score}% match` : `${job.fit_score}%`}
               </span>
             </div>
             <p className="truncate text-[12px] text-[#667781]">
@@ -81,10 +87,23 @@ export function JobCard({ job, rank }: JobCardProps) {
           {job.rationale && <p className="leading-relaxed">{job.rationale}</p>}
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#667781]">
-            <span>Skills {job.score_breakdown.skills}/45</span>
-            <span>Role {job.score_breakdown.role}/25</span>
-            <span>Seniority {job.score_breakdown.seniority}/20</span>
-            <span>Context {job.score_breakdown.context}/10</span>
+            {isKeywordOnly ? (
+              <>
+                <span>Query Match {job.score_breakdown.skills}/45</span>
+                <span>Role {job.score_breakdown.role}/25</span>
+                <span>Location {job.score_breakdown.context}/10</span>
+                <span className="italic text-[#008069]">
+                  Upload resume for personalized seniority &amp; gap scoring
+                </span>
+              </>
+            ) : (
+              <>
+                <span>Skills {job.score_breakdown.skills}/45</span>
+                <span>Role {job.score_breakdown.role}/25</span>
+                <span>Seniority {job.score_breakdown.seniority}/20</span>
+                <span>Context {job.score_breakdown.context}/10</span>
+              </>
+            )}
           </div>
 
           {(job.matched_skills.length > 0 || job.missing_skills.length > 0) && (

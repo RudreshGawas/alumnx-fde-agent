@@ -28,6 +28,75 @@ const SKILL_ALIASES: Record<string, string[]> = {
   fde: ["forward deployed", "fde", "solutions engineer"],
 };
 
+const QUERY_STOPWORDS = new Set([
+  "in",
+  "on",
+  "at",
+  "of",
+  "to",
+  "by",
+  "as",
+  "is",
+  "am",
+  "or",
+  "an",
+  "my",
+  "me",
+  "for",
+  "and",
+  "the",
+  "are",
+  "from",
+  "with",
+  "some",
+  "best",
+  "good",
+  "open",
+  "there",
+  "any",
+  "role",
+  "roles",
+  "jobs",
+  "job",
+  "position",
+  "positions",
+  "opening",
+  "openings",
+  "listing",
+  "listings",
+  "based",
+  "find",
+  "show",
+  "can",
+  "you",
+  "suggest",
+  "search",
+  "please",
+  "looking",
+  "want",
+  "need",
+  "get",
+  "alumnx",
+  "portal",
+  "available",
+  "current",
+  "latest",
+]);
+
+function dedupeCaseInsensitive(items: string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of items) {
+    const clean = raw.trim();
+    if (!clean || clean.length < 2) continue;
+    const key = clean.toLowerCase();
+    if (QUERY_STOPWORDS.has(key) || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+  }
+  return out;
+}
+
 const CITY_SYNONYMS: Array<{ canonical: string; patterns: string[] }> = [
   { canonical: "bengaluru", patterns: ["bengaluru", "bangalore", "blr"] },
   { canonical: "hyderabad", patterns: ["hyderabad", "hyd"] },
@@ -139,13 +208,11 @@ export function computeDeterministicAnchor(
   const haystack = `${job.title} ${job.description} ${job.skills.join(" ")}`.toLowerCase();
   const queryLower = (userQuery || "").toLowerCase();
 
-  // ---- 1. Skills Overlap (0-45 pts) ----
-  const rawSkills =
-    profile && profile.skills.length > 0
-      ? profile.skills
-      : queryLower
-          .split(/[^a-z0-9.+#]+/)
-          .filter((w) => w.length >= 2 && !["in", "for", "are", "there", "any", "role", "roles", "jobs", "job", "positions", "based", "find", "show", "me", "the", "can", "you", "suggest", "with"].includes(w));
+  // ---- 1. Skills / Query Keyword Overlap (0-45 pts) ----
+  const hasResume = Boolean(profile && profile.skills.length > 0);
+  const rawSkills = hasResume
+    ? profile!.skills
+    : dedupeCaseInsensitive(queryLower.split(/[^a-z0-9.+#]+/));
 
   const matched: string[] = [];
   for (const skill of rawSkills) {
@@ -155,22 +222,24 @@ export function computeDeterministicAnchor(
     }
   }
 
-  // Also check explicit job tags/skills
-  const missing = job.skills
-    .filter(
-      (js) =>
-        js.trim().length >= 2 &&
-        !rawSkills.some((cs) =>
-          getAliasesForSkill(cs).some((a) => js.toLowerCase().includes(a))
+  // Only compute missing skill gaps when an actual resume profile exists
+  const missing = hasResume
+    ? job.skills
+        .filter(
+          (js) =>
+            js.trim().length >= 2 &&
+            !rawSkills.some((cs) =>
+              getAliasesForSkill(cs).some((a) => js.toLowerCase().includes(a))
+            )
         )
-    )
-    .slice(0, 4);
+        .slice(0, 4)
+    : [];
 
   let skillsScore = 24;
-  if (profile && profile.skills.length > 0) {
+  if (hasResume) {
     // Reward concrete overlaps smoothly (0 matches -> 16, 1 -> 25, 2 -> 32, 3 -> 38, 4+ -> 42-45)
     const count = matched.length;
-    const ratio = Math.min(1, count / Math.min(5, profile.skills.length));
+    const ratio = Math.min(1, count / Math.min(5, profile!.skills.length));
     // Slight bonus if job came from Alumnx's own resume-matching engine (which inspects full job description server-side)
     const mcpResumeBonus = job.source_tool === "search_jobs_by_resume" ? 8 : 0;
     skillsScore = Math.min(45, Math.round(14 + ratio * 26 + mcpResumeBonus));
@@ -183,13 +252,17 @@ export function computeDeterministicAnchor(
       if (aliases.some((a) => titleLower.includes(a))) hits += 2;
       else if (aliases.some((a) => haystack.includes(a))) hits += 1;
     }
-    skillsScore = Math.min(45, Math.max(20, 22 + hits * 6));
+    skillsScore = Math.min(45, Math.max(18, 20 + hits * 6));
   }
 
   // ---- 2. Seniority / Experience Band Alignment (0-20 pts) ----
   const candYears = inferCandidateYears(profile);
   const jobBand = parseJobExperienceBand(job);
-  let seniorityScore = 14;
+  const queryHasExplicitSeniority =
+    /\b(intern|internship|fresher|entry[\s-]?level|senior|lead|architect|principal)\b/i.test(
+      queryLower
+    );
+  let seniorityScore = hasResume ? 14 : 0;
 
   if (candYears !== null && jobBand !== null) {
     const [minY, maxY] = jobBand;
@@ -202,14 +275,11 @@ export function computeDeterministicAnchor(
       else if (dist <= 5) seniorityScore = 6;
       else seniorityScore = 3;
     }
-  } else if (candYears === null && jobBand !== null) {
-    // Keyword query without resume: check if user asked for intern/fresher/senior
+  } else if (!hasResume && queryHasExplicitSeniority && jobBand !== null) {
     if (/intern|fresher|entry/i.test(queryLower)) {
       seniorityScore = jobBand[0] <= 1 ? 20 : 6;
     } else if (/senior|lead|architect|principal/i.test(queryLower)) {
       seniorityScore = jobBand[0] >= 4 ? 20 : 8;
-    } else {
-      seniorityScore = 14;
     }
   }
 
@@ -329,16 +399,21 @@ export async function rerankMCPJobs(params: {
     source_tool: entry.job.source_tool,
   }));
 
-  const profileSummary = params.profile
+  const hasResume = Boolean(params.profile && params.profile.skills.length > 0);
+  const profileSummary = hasResume
     ? {
-        skills: params.profile.skills,
-        years_experience: params.profile.years_experience,
-        seniority_level: params.profile.seniority_level,
-        primary_domain: params.profile.primary_domain,
-        target_roles: params.profile.target_roles,
+        mode: "RESUME_MATCH",
+        skills: params.profile!.skills,
+        years_experience: params.profile!.years_experience,
+        seniority_level: params.profile!.seniority_level,
+        primary_domain: params.profile!.primary_domain,
+        target_roles: params.profile!.target_roles,
       }
     : {
+        mode: "KEYWORD_SEARCH_ONLY (NO RESUME UPLOADED)",
         search_intent: params.userQuery || "AI / Software roles",
+        strict_note:
+          "The user has NOT uploaded a resume yet. Score strictly on query/title/location relevance. MUST return missing_skills: [] (NEVER invent personal skill gaps). Do NOT claim to know their experience or career goals. In chat_intro, state that results are ranked by keyword relevance and invite them to attach their PDF/DOCX resume via 📎 for personalized fit & skill-gap scoring.",
       };
 
   try {
@@ -347,7 +422,7 @@ export async function rerankMCPJobs(params: {
       systemInstruction: JOB_RERANKER_SYSTEM_PROMPT,
       prompt: `Candidate Profile:\n${JSON.stringify(profileSummary, null, 2)}\n\nUser Query / Preference: ${
         params.userQuery || "Recommend the best matching roles from my resume."
-      }\n\nCandidate Jobs (with pre-computed deterministic 75-pt anchors):\n${JSON.stringify(
+      }\n\nCandidate Jobs (with pre-computed deterministic anchors):\n${JSON.stringify(
         candidatePayload,
         null,
         2
@@ -375,23 +450,25 @@ export async function rerankMCPJobs(params: {
         ? Math.min(25, Math.max(0, Math.round(Number(ev.role_score) || anchor.roleBaselineScore)))
         : anchor.roleBaselineScore;
 
-      const finalFit = Math.min(
-        100,
-        Math.max(1, anchor.skillsScore + roleScore + anchor.seniorityScore + anchor.contextScore)
-      );
+      // If no resume and no explicit seniority term, normalize cleanly out of 80 (Query 45 + Role 25 + Location 10)
+      const isKeywordWithoutSeniority = !hasResume && anchor.seniorityScore === 0;
+      const rawPoints = anchor.skillsScore + roleScore + anchor.seniorityScore + anchor.contextScore;
+      const finalFit = isKeywordWithoutSeniority
+        ? Math.min(98, Math.max(1, Math.round((rawPoints / 80) * 100)))
+        : Math.min(100, Math.max(1, rawPoints));
 
-      // Combine deterministic matched skills with any semantic matches from LLM
-      const combinedMatched = Array.from(
-        new Set([
-          ...anchor.matchedSkills,
-          ...(Array.isArray(ev?.matched_skills) ? ev!.matched_skills : []),
-        ])
-      ).slice(0, 6);
+      // Combine deterministic matched keywords/skills with semantic matches (deduped case-insensitively, zero stopwords)
+      const combinedMatched = dedupeCaseInsensitive([
+        ...(Array.isArray(ev?.matched_skills) ? ev!.matched_skills : []),
+        ...anchor.matchedSkills,
+      ]).slice(0, 6);
 
-      const combinedMissing =
-        Array.isArray(ev?.missing_skills) && ev!.missing_skills.length > 0
-          ? ev!.missing_skills.slice(0, 3)
-          : anchor.missingSkills.slice(0, 3);
+      // NEVER fabricate personal skill gaps when no resume was uploaded
+      const combinedMissing = hasResume
+        ? Array.isArray(ev?.missing_skills) && ev!.missing_skills.length > 0
+          ? dedupeCaseInsensitive(ev!.missing_skills).slice(0, 3)
+          : anchor.missingSkills.slice(0, 3)
+        : [];
 
       return {
         title: job.title,
@@ -409,7 +486,9 @@ export async function rerankMCPJobs(params: {
         missing_skills: combinedMissing,
         rationale:
           ev?.rationale ||
-          `Matches ${combinedMatched.length} key skills with ${anchor.seniorityScore}/20 seniority and ${anchor.contextScore}/10 location fit.`,
+          (hasResume
+            ? `Matches ${combinedMatched.length} key skills with ${anchor.seniorityScore}/20 seniority and ${anchor.contextScore}/10 location fit.`
+            : `Directly matches your search query on title and location relevance.`),
         mcp_tool_used: job.source_tool,
       };
     });
@@ -423,9 +502,13 @@ export async function rerankMCPJobs(params: {
     const topJobs = merged.slice(0, maxResults);
     const intro =
       (parsed.chat_intro || "").trim() ||
-      `I found **${topJobs.length} matching ${
-        topJobs.length === 1 ? "role" : "roles"
-      }** on Alumnx Jobs, ranked using deterministic skill, seniority, and location scoring plus semantic role fit.`;
+      (hasResume
+        ? `I found **${topJobs.length} matching ${
+            topJobs.length === 1 ? "role" : "roles"
+          }** on Alumnx Jobs, ranked using your resume's skill overlap, experience band, location fit, and role relevance.`
+        : `I found **${topJobs.length} relevant ${
+            topJobs.length === 1 ? "role" : "roles"
+          }** on Alumnx Jobs ranked by keyword relevance. Attach your **PDF/DOCX resume** via 📎 anytime for personalized fit scoring and skill-gap analysis.`);
 
     return {
       rankedJobs: topJobs,
@@ -434,29 +517,40 @@ export async function rerankMCPJobs(params: {
     };
   } catch {
     const fallback = anchored
-      .map(({ job, anchor }) => ({
-        title: job.title,
-        company: job.company,
-        location: job.location,
-        job_url: job.job_url,
-        fit_score: Math.min(100, anchor.totalAnchor75 + anchor.roleBaselineScore),
-        score_breakdown: {
-          skills: anchor.skillsScore,
-          role: anchor.roleBaselineScore,
-          seniority: anchor.seniorityScore,
-          context: anchor.contextScore,
-        },
-        matched_skills: anchor.matchedSkills,
-        missing_skills: anchor.missingSkills,
-        rationale: `Scored deterministically on skill overlap, experience band, and location fit.`,
-        mcp_tool_used: job.source_tool,
-      }))
+      .map(({ job, anchor }) => {
+        const isKeywordWithoutSeniority = !hasResume && anchor.seniorityScore === 0;
+        const rawPoints = anchor.totalAnchor75 + anchor.roleBaselineScore;
+        const fit = isKeywordWithoutSeniority
+          ? Math.min(98, Math.max(1, Math.round((rawPoints / 80) * 100)))
+          : Math.min(100, rawPoints);
+        return {
+          title: job.title,
+          company: job.company,
+          location: job.location,
+          job_url: job.job_url,
+          fit_score: fit,
+          score_breakdown: {
+            skills: anchor.skillsScore,
+            role: anchor.roleBaselineScore,
+            seniority: anchor.seniorityScore,
+            context: anchor.contextScore,
+          },
+          matched_skills: dedupeCaseInsensitive(anchor.matchedSkills).slice(0, 6),
+          missing_skills: hasResume ? anchor.missingSkills : [],
+          rationale: hasResume
+            ? `Scored deterministically on skill overlap, experience band, and location fit.`
+            : `Ranked by keyword and location relevance to your search.`,
+          mcp_tool_used: job.source_tool,
+        };
+      })
       .sort((a, b) => b.fit_score - a.fit_score || a.job_url.localeCompare(b.job_url))
       .slice(0, maxResults);
 
     return {
       rankedJobs: fallback,
-      chatIntro: `Here are the top **${fallback.length} matching roles** from Alumnx Jobs. Expand any card to see the exact score breakdown.`,
+      chatIntro: hasResume
+        ? `Here are the top **${fallback.length} matching roles** from Alumnx Jobs. Expand any card to see your exact score breakdown.`
+        : `Here are **${fallback.length} relevant roles** from Alumnx Jobs based on your search. Upload your **PDF/DOCX resume** via 📎 for personalized fit scoring and skill-gap analysis.`,
       telemetry: null,
     };
   }
