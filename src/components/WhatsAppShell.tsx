@@ -705,7 +705,7 @@ export function WhatsAppShell({
                     className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full overflow-hidden ${
                       isResumeChat
                         ? "bg-[#008069] text-white"
-                        : "bg-white p-1.5 ring-1 ring-[#d1d7db]"
+                        : "bg-white p-0.5 ring-1 ring-[#d1d7db]"
                     }`}
                   >
                     {isResumeChat ? (
@@ -800,7 +800,7 @@ export function WhatsAppShell({
               <ArrowLeft className="h-5 w-5" />
             </button>
 
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white p-1.5 shadow-2xs overflow-hidden">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white p-0.5 shadow-2xs overflow-hidden">
               <img
                 src="/alumnx-logo.png"
                 alt="Alumnx AI Labs"
@@ -1127,7 +1127,7 @@ export function WhatsAppShell({
           <div className="space-y-2.5 p-3">
             {/* Identity Card */}
             <div className="rounded-lg bg-white p-4 text-center shadow-[0_1px_0.5px_rgba(11,20,26,0.08)]">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white p-2.5 shadow-xs ring-1 ring-[#d1d7db] overflow-hidden">
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white p-1 shadow-xs ring-1 ring-[#d1d7db] overflow-hidden">
                 <img
                   src="/alumnx-logo.png"
                   alt="Alumnx AI Labs"

@@ -358,7 +358,7 @@ export function AnalyticsDashboard({
         <div className="rounded-2xl bg-gradient-to-r from-indigo-950 via-indigo-800 to-violet-700 p-5 text-white shadow-md flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
             <div className="flex items-center gap-2.5">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1.5 shadow-xs overflow-hidden">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-0.5 shadow-xs overflow-hidden">
                 <img
                   src="/alumnx-logo.png"
                   alt="Alumnx AI Labs"
