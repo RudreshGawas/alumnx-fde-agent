@@ -218,6 +218,17 @@ export async function createConversation(
   return conv;
 }
 
+const DELETED_SENTINEL = "[DELETED_BY_USER]";
+
+function isConversationSoftDeleted(c: {
+  deleted_at?: string | null;
+  rolling_summary?: string | null;
+}): boolean {
+  return Boolean(
+    c.deleted_at || (c.rolling_summary || "").startsWith(DELETED_SENTINEL)
+  );
+}
+
 export async function listConversations(
   userId?: string
 ): Promise<ConversationRecord[]> {
@@ -227,13 +238,15 @@ export async function listConversations(
       .from("conversations")
       .select("*")
       .order("updated_at", { ascending: false })
-      .limit(50);
+      .limit(80);
     if (userId) q = q.eq("user_id", userId);
 
     const { data: convs, error } = await q;
     if (error)
       throw new Error(`Supabase listConversations failed: ${error.message}`);
-    const list = (convs || []) as ConversationRecord[];
+    const list = ((convs || []) as ConversationRecord[])
+      .filter((c) => !isConversationSoftDeleted(c))
+      .slice(0, 50);
     if (list.length === 0) return [];
 
     const ids = list.map((c) => c.id);
@@ -288,9 +301,11 @@ export async function listConversations(
   }
 
   const store = readLocalStore();
-  const filtered = userId
-    ? store.conversations.filter((c) => c.user_id === userId)
-    : store.conversations;
+  const filtered = (
+    userId
+      ? store.conversations.filter((c) => c.user_id === userId)
+      : store.conversations
+  ).filter((c) => !isConversationSoftDeleted(c));
 
   return filtered
     .slice()
@@ -380,8 +395,16 @@ export async function updateConversationTotals(params: {
   }
 }
 
+/**
+ * Privacy-First Token Ledger (Option B):
+ * 1) Hard-erases uploaded resume_profiles for this conversation (and stale user memory_summary if none remain)
+ * 2) Redacts raw message text to "[Message deleted by user]" so deleted chat content is never exposed
+ * 3) Soft-deletes the conversation (hiding it from the user's sidebar) while preserving 100% immutable
+ *    token_stage_logs, cost_usd, question_category, and sentiment metrics in Analytics!
+ */
 export async function deleteConversation(conversationId: string): Promise<void> {
   const sb = getSupabase();
+  const deletedTs = nowIso();
   if (sb) {
     const { data: conv } = await sb
       .from("conversations")
@@ -389,9 +412,45 @@ export async function deleteConversation(conversationId: string): Promise<void> 
       .eq("id", conversationId)
       .maybeSingle();
 
-    await sb.from("conversations").delete().eq("id", conversationId);
+    // 1. Hard-erase resume profile(s) linked to this chat (privacy)
+    await sb
+      .from("resume_profiles")
+      .delete()
+      .eq("conversation_id", conversationId);
 
-    // If the user has no saved resumes left after cascade delete, clear stale user memory_summary too
+    // 2. Redact message text while preserving token/cost/category/latency columns
+    await sb
+      .from("messages")
+      .update({
+        content: "[Message deleted by user]",
+        citations_json: [],
+        attachment_meta_json: null,
+      })
+      .eq("conversation_id", conversationId);
+
+    // 3. Soft-delete conversation (try deleted_at column first; gracefully fall back to sentinel if migration not yet run)
+    const { error: softErr } = await sb
+      .from("conversations")
+      .update({
+        title: "Deleted conversation",
+        rolling_summary: DELETED_SENTINEL,
+        deleted_at: deletedTs,
+        updated_at: deletedTs,
+      })
+      .eq("id", conversationId);
+
+    if (softErr && /deleted_at/i.test(softErr.message)) {
+      await sb
+        .from("conversations")
+        .update({
+          title: "Deleted conversation",
+          rolling_summary: DELETED_SENTINEL,
+          updated_at: deletedTs,
+        })
+        .eq("id", conversationId);
+    }
+
+    // 4. If the user has no saved resumes left, clear stale user memory_summary too
     if (conv?.user_id) {
       const { count } = await sb
         .from("resume_profiles")
@@ -400,27 +459,30 @@ export async function deleteConversation(conversationId: string): Promise<void> 
       if (!count || count === 0) {
         await sb
           .from("users")
-          .update({ memory_summary: "", updated_at: nowIso() })
+          .update({ memory_summary: "", updated_at: deletedTs })
           .eq("id", conv.user_id);
       }
     }
     return;
   }
+
   const store = readLocalStore();
   const target = store.conversations.find((c) => c.id === conversationId);
-  store.conversations = store.conversations.filter((c) => c.id !== conversationId);
-  store.messages = store.messages.filter((m) => m.conversation_id !== conversationId);
-  store.token_stage_logs = store.token_stage_logs.filter(
-    (t) => t.conversation_id !== conversationId
-  );
-  store.feedback_events = store.feedback_events.filter(
-    (f) => f.conversation_id !== conversationId
-  );
+  if (target) {
+    target.title = "Deleted conversation";
+    target.rolling_summary = DELETED_SENTINEL;
+    target.deleted_at = deletedTs;
+    target.updated_at = deletedTs;
+  }
+  for (const m of store.messages) {
+    if (m.conversation_id === conversationId) {
+      m.content = "[Message deleted by user]";
+      m.citations = [];
+      m.attachment_meta = null;
+    }
+  }
   store.resume_profiles = store.resume_profiles.filter(
     (r) => r.conversation_id !== conversationId
-  );
-  store.job_recommendations = store.job_recommendations.filter(
-    (j) => j.conversation_id !== conversationId
   );
   if (target?.user_id) {
     const hasLeft = store.resume_profiles.some((r) => r.user_id === target.user_id);

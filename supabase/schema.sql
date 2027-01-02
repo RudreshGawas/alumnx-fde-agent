@@ -24,6 +24,7 @@ create table if not exists conversations (
   total_tokens_in integer not null default 0,
   total_tokens_out integer not null default 0,
   total_cost_usd double precision not null default 0,
+  deleted_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

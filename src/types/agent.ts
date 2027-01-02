@@ -145,6 +145,7 @@ export interface ConversationRecord {
     source: FeedbackSource;
     rationale: string;
   } | null;
+  deleted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
