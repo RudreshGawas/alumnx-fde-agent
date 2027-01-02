@@ -505,6 +505,20 @@ export function WhatsAppShell({
           m.id === messageId ? { ...m, feedback: data.feedback } : m
         )
       );
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConvId
+            ? {
+                ...c,
+                latest_sentiment: {
+                  sentiment: data.feedback.sentiment,
+                  source: data.feedback.source,
+                  rationale: data.feedback.rationale || "",
+                },
+              }
+            : c
+        )
+      );
       onMetricsChanged?.();
     }
   };
