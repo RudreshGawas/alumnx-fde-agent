@@ -162,6 +162,7 @@ export function WhatsAppShell({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const statusTimersRef = useRef<number[]>([]);
+  const postAfterSyncTimerRef = useRef<number | null>(null);
 
   const clearSendingTimers = () => {
     statusTimersRef.current.forEach((id) => window.clearTimeout(id));
@@ -205,7 +206,12 @@ export function WhatsAppShell({
   };
 
   useEffect(() => {
-    return () => clearSendingTimers();
+    return () => {
+      clearSendingTimers();
+      if (postAfterSyncTimerRef.current !== null) {
+        window.clearTimeout(postAfterSyncTimerRef.current);
+      }
+    };
   }, []);
 
   const scrollToBottom = () => {
@@ -497,6 +503,29 @@ export function WhatsAppShell({
 
       onMetricsChanged?.();
       scrollToBottom();
+
+      // Stage 4 AI sentiment runs asynchronously via Next.js 15 after() (~1-2.5s);
+      // quietly re-sync the sidebar once after 3.5s so updated AI emoji appears live without a page reload.
+      const effectiveUid = data.userId || userId;
+      if (effectiveUid) {
+        if (postAfterSyncTimerRef.current !== null) {
+          window.clearTimeout(postAfterSyncTimerRef.current);
+        }
+        postAfterSyncTimerRef.current = window.setTimeout(async () => {
+          try {
+            const syncRes = await fetch(
+              `/api/sessions?userId=${encodeURIComponent(effectiveUid)}`
+            );
+            if (syncRes.ok) {
+              const syncData = await syncRes.json();
+              setConversations(syncData.conversations || []);
+              onMetricsChanged?.();
+            }
+          } catch {
+            // silent background refresh
+          }
+        }, 3500);
+      }
     } catch (err) {
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       const msg = err instanceof Error ? err.message : "Failed to send message";
