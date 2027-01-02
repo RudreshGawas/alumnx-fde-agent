@@ -319,10 +319,16 @@ export function WhatsAppShell({
     const convId = pendingDeleteConv.id;
     setDeletingConv(true);
     try {
-      await fetch(
-        `/api/sessions?conversationId=${encodeURIComponent(convId)}`,
+      const delRes = await fetch(
+        `/api/sessions?conversationId=${encodeURIComponent(convId)}${
+          userId ? `&userId=${encodeURIComponent(userId)}` : ""
+        }`,
         { method: "DELETE" }
       );
+      if (delRes.ok) {
+        const delData = await delRes.json();
+        setResumeProfile(delData.latestResume ?? null);
+      }
       const remaining = conversations.filter((c) => c.id !== convId);
       setConversations(remaining);
       if (activeConvId === convId) {
@@ -338,6 +344,22 @@ export function WhatsAppShell({
       setErrorMsg("Could not delete this chat. Please try again.");
     } finally {
       setDeletingConv(false);
+    }
+  };
+
+  const handleClearResumeMemory = async () => {
+    if (!userId) return;
+    try {
+      const res = await fetch(
+        `/api/sessions?userId=${encodeURIComponent(userId)}&clearResume=true`,
+        { method: "DELETE" }
+      );
+      if (res.ok) {
+        setResumeProfile(null);
+        onMetricsChanged?.();
+      }
+    } catch {
+      setErrorMsg("Could not clear saved resume profile.");
     }
   };
 
@@ -1139,9 +1161,20 @@ export function WhatsAppShell({
             {/* Cross-Session Saved Resume Profile */}
             {resumeProfile && (
               <div className="rounded-lg bg-white p-3.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.08)] space-y-2">
-                <p className="text-[12px] font-semibold text-[#008069] uppercase tracking-wide">
-                  Saved Resume Memory
-                </p>
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-[12px] font-semibold text-[#008069] uppercase tracking-wide">
+                    Saved Resume Memory
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleClearResumeMemory}
+                    title="Erase saved resume profile from memory"
+                    className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-rose-600 hover:bg-rose-50 transition"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    Clear
+                  </button>
+                </div>
                 <p className="text-[13px] font-semibold text-[#111b21] truncate">
                   {resumeProfile.file_name}
                 </p>

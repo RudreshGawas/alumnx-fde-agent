@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  clearUserResumeMemory,
   createConversation,
   deleteConversation,
   ensureUser,
@@ -76,7 +77,15 @@ export async function POST(req: Request) {
 export async function DELETE(req: Request) {
   try {
     const url = new URL(req.url);
+    const clearResume = url.searchParams.get("clearResume") === "true";
+    const userId = url.searchParams.get("userId");
     const conversationId = url.searchParams.get("conversationId");
+
+    if (clearResume && userId) {
+      await clearUserResumeMemory(userId);
+      return NextResponse.json({ cleared: true });
+    }
+
     if (!conversationId) {
       return NextResponse.json(
         { error: "conversationId is required" },
@@ -84,7 +93,8 @@ export async function DELETE(req: Request) {
       );
     }
     await deleteConversation(conversationId);
-    return NextResponse.json({ deleted: true });
+    const latestResume = userId ? await getLatestResumeProfile(userId) : null;
+    return NextResponse.json({ deleted: true, latestResume });
   } catch (err) {
     return NextResponse.json(
       { error: sanitizeErrorMessage(err) },

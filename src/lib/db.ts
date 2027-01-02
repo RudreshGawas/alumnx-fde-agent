@@ -383,10 +383,31 @@ export async function updateConversationTotals(params: {
 export async function deleteConversation(conversationId: string): Promise<void> {
   const sb = getSupabase();
   if (sb) {
+    const { data: conv } = await sb
+      .from("conversations")
+      .select("user_id")
+      .eq("id", conversationId)
+      .maybeSingle();
+
     await sb.from("conversations").delete().eq("id", conversationId);
+
+    // If the user has no saved resumes left after cascade delete, clear stale user memory_summary too
+    if (conv?.user_id) {
+      const { count } = await sb
+        .from("resume_profiles")
+        .select("id", { count: "exact", head: true })
+        .eq("user_id", conv.user_id);
+      if (!count || count === 0) {
+        await sb
+          .from("users")
+          .update({ memory_summary: "", updated_at: nowIso() })
+          .eq("id", conv.user_id);
+      }
+    }
     return;
   }
   const store = readLocalStore();
+  const target = store.conversations.find((c) => c.id === conversationId);
   store.conversations = store.conversations.filter((c) => c.id !== conversationId);
   store.messages = store.messages.filter((m) => m.conversation_id !== conversationId);
   store.token_stage_logs = store.token_stage_logs.filter(
@@ -395,9 +416,40 @@ export async function deleteConversation(conversationId: string): Promise<void> 
   store.feedback_events = store.feedback_events.filter(
     (f) => f.conversation_id !== conversationId
   );
+  store.resume_profiles = store.resume_profiles.filter(
+    (r) => r.conversation_id !== conversationId
+  );
   store.job_recommendations = store.job_recommendations.filter(
     (j) => j.conversation_id !== conversationId
   );
+  if (target?.user_id) {
+    const hasLeft = store.resume_profiles.some((r) => r.user_id === target.user_id);
+    if (!hasLeft) {
+      const u = store.users.find((x) => x.id === target.user_id);
+      if (u) u.memory_summary = "";
+    }
+  }
+  writeLocalStore(store);
+}
+
+export async function clearUserResumeMemory(userId: string): Promise<void> {
+  const sb = getSupabase();
+  if (sb) {
+    await Promise.all([
+      sb.from("resume_profiles").delete().eq("user_id", userId),
+      sb
+        .from("users")
+        .update({ memory_summary: "", updated_at: nowIso() })
+        .eq("id", userId),
+    ]);
+    return;
+  }
+  const store = readLocalStore();
+  store.resume_profiles = store.resume_profiles.filter(
+    (r) => r.user_id !== userId
+  );
+  const u = store.users.find((x) => x.id === userId);
+  if (u) u.memory_summary = "";
   writeLocalStore(store);
 }
 
