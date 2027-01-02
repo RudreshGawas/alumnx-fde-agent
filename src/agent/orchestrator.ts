@@ -186,7 +186,7 @@ export async function handleTextTurn(params: {
       stage: "intent_router",
       systemInstruction: INTENT_ROUTER_SYSTEM_PROMPT,
       prompt: `Has uploaded resume in memory: ${Boolean(savedResume)}\nUser Long-Term Memory: ${
-        user.memory_summary || "None"
+        savedResume && user.memory_summary ? user.memory_summary : "None"
       }\nRecent Conversation:\n${historyBlock || "None"}\n\n<untrusted_user_message>\n${userText}\n</untrusted_user_message>`,
       temperature: 0,
       maxOutputTokens: 200,
@@ -228,44 +228,56 @@ export async function handleTextTurn(params: {
         /\b(all|every|list\s+down|browse|show\s+all)\b/i.test(userText) &&
         !cleanedRoleKw;
 
+      // Detect canonical city/mode so we can query Alumnx MCP directly by city (e.g. "Pune", "Bengaluru", "Hyderabad")
+      const citySearchMap: Array<[RegExp, string]> = [
+        [/\b(bangalore|banglore|bengaluru|blr)\b/i, "Bengaluru"],
+        [/\b(hyderabad|hyd)\b/i, "Hyderabad"],
+        [/\b(pune)\b/i, "Pune"],
+        [/\b(mumbai|bombay)\b/i, "Mumbai"],
+        [/\b(chennai)\b/i, "Chennai"],
+        [/\b(delhi|ncr|gurgaon|gurugram|noida)\b/i, "Delhi"],
+        [/\b(remote|wfh|work from home)\b/i, "remote"],
+      ];
+      const detectedCity =
+        citySearchMap.find(([re]) => re.test(standaloneQuery))?.[1] || null;
+
       try {
         let collectedJobs: Awaited<ReturnType<typeof searchJobsByKeyword>>["jobs"] = [];
 
-        if (cleanedRoleKw) {
-          const hasLocationFilter =
-            /\b(bangalore|banglore|bengaluru|hyderabad|mumbai|pune|chennai|delhi|remote|hybrid)\b/i.test(
-              standaloneQuery
-            );
-          const firstToken = cleanedRoleKw.split(/\s+/)[0];
-          const extraKw =
-            hasLocationFilter &&
-            firstToken &&
-            firstToken.length >= 2 &&
-            firstToken.toLowerCase() !== cleanedRoleKw.toLowerCase()
-              ? firstToken
-              : hasLocationFilter && /\bremote\b/i.test(standaloneQuery)
-              ? "remote"
-              : null;
-
-          const calls = [searchJobsByKeyword(cleanedRoleKw)];
-          if (extraKw) calls.push(searchJobsByKeyword(extraKw));
-          const settled = await Promise.allSettled(calls);
+        if (cleanedRoleKw && detectedCity) {
+          // Both role + city (e.g. "AI engineer in Hyderabad"): fetch BOTH in parallel so no city role is missed
+          const settled = await Promise.allSettled([
+            searchJobsByKeyword(cleanedRoleKw),
+            searchJobsByKeyword(detectedCity),
+          ]);
           for (const s of settled) {
             if (s.status === "fulfilled") collectedJobs.push(...s.value.jobs);
           }
-
-          // If a multi-word role keyword still returned too few jobs, broaden automatically
-          if (collectedJobs.length < 3 && !extraKw && firstToken && firstToken.length >= 2 && firstToken.toLowerCase() !== cleanedRoleKw.toLowerCase()) {
+        } else if (cleanedRoleKw) {
+          const primaryRes = await searchJobsByKeyword(cleanedRoleKw);
+          collectedJobs = primaryRes.jobs;
+          // If a multi-word role keyword returned too few jobs, broaden automatically
+          const firstToken = cleanedRoleKw.split(/\s+/)[0];
+          if (
+            collectedJobs.length < 3 &&
+            firstToken &&
+            firstToken.length >= 2 &&
+            firstToken.toLowerCase() !== cleanedRoleKw.toLowerCase()
+          ) {
             const broader = await searchJobsByKeyword(firstToken);
             collectedJobs = [...collectedJobs, ...broader.jobs];
           }
+        } else if (detectedCity) {
+          // City-only search (e.g. "jobs in pune" / "jobs in banglore"): query MCP directly by canonical city across ALL roles!
+          const cityRes = await searchJobsByKeyword(detectedCity);
+          collectedJobs = cityRes.jobs;
         }
 
-        // Broad catalog fetch when user asks for "jobs in Bangalore" or "list every job on portal"
+        // Broad catalog fetch when user asks to list every job on the portal (or city returned 0)
         if (collectedJobs.length === 0) {
           const broadKeywords = wantsAllJobs
             ? ["Engineer", "AI", "Intern", "Developer"]
-            : ["AI", "Engineer"];
+            : ["Engineer", "AI"];
           const settled = await Promise.allSettled(
             broadKeywords.map((k) => searchJobsByKeyword(k))
           );
