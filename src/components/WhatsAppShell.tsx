@@ -171,7 +171,13 @@ export function WhatsAppShell({
   const startSendingPhases = (isResume: boolean, queryText: string) => {
     clearSendingTimers();
     const isJobQuery =
-      /\b(job|jobs|role|roles|opening|openings|hiring|intern|internship|position|positions|remote|bengaluru|bangalore|banglore|hyderabad|mumbai|pune|chennai|portal)\b/i.test(
+      !/guarantee|placement\s*support|curriculum|syllabus|fee|cohort|vijender|eligible|eligibility/i.test(
+        queryText
+      ) &&
+      /\b(find|search|show|list|suggest|browse|openings?|vacanc|hiring|alumnx\s+jobs)\b/i.test(
+        queryText
+      ) &&
+      /\b(job|jobs|role|roles|position|positions|intern|internship|opening|openings|portal|remote|bengaluru|bangalore|banglore|hyderabad|mumbai|pune|chennai)\b/i.test(
         queryText
       );
 
