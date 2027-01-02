@@ -702,14 +702,20 @@ export function WhatsAppShell({
                 >
                   {/* Contact Avatar */}
                   <div
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-white font-bold text-sm ${
-                      isResumeChat ? "bg-[#008069]" : "bg-[#128c7e]"
+                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full overflow-hidden ${
+                      isResumeChat
+                        ? "bg-[#008069] text-white"
+                        : "bg-white p-1.5 ring-1 ring-[#d1d7db]"
                     }`}
                   >
                     {isResumeChat ? (
                       <Briefcase className="h-5 w-5" />
                     ) : (
-                      <span>A</span>
+                      <img
+                        src="/alumnx-logo.png"
+                        alt="Alumnx AI Labs"
+                        className="h-full w-full object-contain"
+                      />
                     )}
                   </div>
 
@@ -794,8 +800,12 @@ export function WhatsAppShell({
               <ArrowLeft className="h-5 w-5" />
             </button>
 
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white text-[#075e54] font-extrabold text-[17px]">
-              A
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white p-1.5 shadow-2xs overflow-hidden">
+              <img
+                src="/alumnx-logo.png"
+                alt="Alumnx AI Labs"
+                className="h-full w-full object-contain"
+              />
             </div>
 
             <div className="min-w-0">
@@ -1117,8 +1127,12 @@ export function WhatsAppShell({
           <div className="space-y-2.5 p-3">
             {/* Identity Card */}
             <div className="rounded-lg bg-white p-4 text-center shadow-[0_1px_0.5px_rgba(11,20,26,0.08)]">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#075e54] text-white text-2xl font-bold">
-                A
+              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-white p-2.5 shadow-xs ring-1 ring-[#d1d7db] overflow-hidden">
+                <img
+                  src="/alumnx-logo.png"
+                  alt="Alumnx AI Labs"
+                  className="h-full w-full object-contain"
+                />
               </div>
               <h3 className="mt-2.5 text-[16px] font-semibold text-[#111b21]">
                 Alumnx AI Labs Assistant

@@ -70,9 +70,13 @@ export default function HomePage() {
           {/* Brand Emblem */}
           <div
             title="Alumnx AI Labs"
-            className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-[#075e54] text-white font-bold text-base shadow-xs select-none"
+            className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-white p-1.5 shadow-xs ring-1 ring-black/10 select-none overflow-hidden"
           >
-            A
+            <img
+              src="/alumnx-logo.png"
+              alt="Alumnx AI Labs"
+              className="h-full w-full object-contain"
+            />
           </div>
 
           {/* Chats Icon */}
