@@ -536,8 +536,16 @@ export async function rerankMCPJobs(params: {
     });
 
     const topJobs = merged.slice(0, maxResults);
+    const rawIntro = (parsed.chat_intro || "").trim();
+    // Ensure any number mentioned in chat_intro matches the exact count of cards rendered below
+    const alignedIntro = rawIntro
+      ? rawIntro.replace(
+          /\b(found|here are(?: the top)?|showing|top)\s+\d+\b/gi,
+          (_, prefix: string) => `${prefix} ${topJobs.length}`
+        )
+      : "";
     const baseIntro =
-      (parsed.chat_intro || "").trim() ||
+      alignedIntro ||
       (hasResume
         ? `I found **${topJobs.length} matching ${
             topJobs.length === 1 ? "role" : "roles"
