@@ -147,6 +147,7 @@ export function WhatsAppShell({
   const [stagedFile, setStagedFile] = useState<File | null>(null);
   const [redactPii, setRedactPii] = useState(true);
   const [sending, setSending] = useState(false);
+  const [sendingStatus, setSendingStatus] = useState("");
   const [loadingSessions, setLoadingSessions] = useState(true);
   const [loadingConv, setLoadingConv] = useState(false);
   const [showInfoDrawer, setShowInfoDrawer] = useState(false);
@@ -160,6 +161,46 @@ export function WhatsAppShell({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const statusTimersRef = useRef<number[]>([]);
+
+  const clearSendingTimers = () => {
+    statusTimersRef.current.forEach((id) => window.clearTimeout(id));
+    statusTimersRef.current = [];
+  };
+
+  const startSendingPhases = (isResume: boolean, queryText: string) => {
+    clearSendingTimers();
+    const isJobQuery =
+      /\b(job|jobs|role|roles|opening|openings|hiring|intern|internship|position|positions|remote|bengaluru|bangalore|banglore|hyderabad|mumbai|pune|chennai|portal)\b/i.test(
+        queryText
+      );
+
+    const phases: Array<[number, string]> = isResume
+      ? [
+          [0, redactPii ? "Parsing resume & scrubbing PII..." : "Parsing resume..."],
+          [2200, "Searching Alumnx Jobs..."],
+          [5200, "Ranking top job matches..."],
+        ]
+      : isJobQuery
+      ? [
+          [0, "Searching Alumnx Jobs..."],
+          [2400, "Ranking matching roles..."],
+        ]
+      : [
+          [0, "Searching Alumnx KB..."],
+          [1600, "Drafting grounded reply..."],
+        ];
+
+    setSendingStatus(phases[0][1]);
+    for (const [delay, label] of phases.slice(1)) {
+      const id = window.setTimeout(() => setSendingStatus(label), delay);
+      statusTimersRef.current.push(id);
+    }
+  };
+
+  useEffect(() => {
+    return () => clearSendingTimers();
+  }, []);
 
   const scrollToBottom = () => {
     setTimeout(() => {
@@ -318,6 +359,7 @@ export function WhatsAppShell({
 
     setSending(true);
     setErrorMsg(null);
+    startSendingPhases(Boolean(stagedFile), text);
 
     const tempId = `temp-${Date.now()}`;
     const optimisticMsg: ChatMessageRecord = {
@@ -436,6 +478,8 @@ export function WhatsAppShell({
           : msg
       );
     } finally {
+      clearSendingTimers();
+      setSendingStatus("");
       setSending(false);
     }
   };
@@ -688,7 +732,7 @@ export function WhatsAppShell({
                 Alumnx AI Labs Assistant
               </h2>
               <p className="text-[12px] text-white/80 leading-tight mt-0.5">
-                {sending ? "typing..." : "online"}
+                {sending ? sendingStatus || "typing..." : "online"}
               </p>
             </div>
           </div>
@@ -853,10 +897,10 @@ export function WhatsAppShell({
             </>
           )}
 
-          {/* Subtle WhatsApp Typing Bubble */}
+          {/* Compact WhatsApp Live Activity Status Bubble */}
           {sending && (
             <div className="flex justify-start">
-              <div className="relative ml-2 inline-flex items-center gap-1.5 rounded-lg rounded-tl-none bg-white px-3.5 py-2.5 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
+              <div className="relative ml-2 inline-flex items-center gap-2 rounded-lg rounded-tl-none bg-white px-3 py-2 shadow-[0_1px_0.5px_rgba(11,20,26,0.13)]">
                 <svg
                   viewBox="0 0 8 13"
                   width="8"
@@ -865,9 +909,10 @@ export function WhatsAppShell({
                 >
                   <path d="M1.533 3.568L8 12.193V1H2.812C1.042 1 .474 2.156 1.533 3.568z" />
                 </svg>
-                <span className="h-2 w-2 rounded-full bg-[#8696a0] animate-bounce [animation-delay:-0.25s]" />
-                <span className="h-2 w-2 rounded-full bg-[#8696a0] animate-bounce [animation-delay:-0.12s]" />
-                <span className="h-2 w-2 rounded-full bg-[#8696a0] animate-bounce" />
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-[#00a884]" />
+                <span className="text-[13px] font-medium text-[#54656f]">
+                  {sendingStatus || "Thinking..."}
+                </span>
               </div>
             </div>
           )}
